@@ -1,26 +1,85 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+/* Dark mode is switched by a "dark" class on <html> (see ThemeToggle). */
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-inter), system-ui, sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+/* Colors are CSS variables so .dark can swap them. */
+@theme {
+  --color-ink: #1f2937;
+  --color-muted: #6b7280;
+  --color-accent: #d2470a;
+  --color-accent-hover: #b93d08;
+  --color-accent-fg: #b03a05; /* orange text on a plain background */
+  --color-accent-soft: #fff1e8;
+  --color-app: #f0f5fa; /* page background */
+  --color-surface: #ffffff; /* cards, header, sidebar */
+  --color-pop: #ffffff; /* raised bits inside gray tracks */
+  --color-line: #e5e7eb;
+  --color-thead: #f3f5f8;
+  --color-track: #eef1f5;
+  --color-repack-row: #fffaf6;
+  --color-ok-bg: #e7f6ec;
+  --color-ok-fg: #166534;
+  --color-warn-bg: #fff6db;
+  --color-warn-fg: #8a4b08;
+  --color-err-bg: #fdecec;
+  --color-err-fg: #9b1c1c;
+  --color-info-bg: #e0ecff;
+  --color-info-fg: #1e40af;
+}
+
+.dark {
+  color-scheme: dark;
+  --color-ink: #e8ecf2;
+  --color-muted: #9aa4b4;
+  --color-accent-fg: #ff9a62;
+  --color-accent-soft: #3a2013;
+  --color-app: #0d1117;
+  --color-surface: #161b22;
+  --color-pop: #343d4d;
+  --color-line: #2a313c;
+  --color-thead: #1d232d;
+  --color-track: #222a36;
+  --color-repack-row: #221914;
+  --color-ok-bg: #11301e;
+  --color-ok-fg: #6ee7a0;
+  --color-warn-bg: #3a2c0a;
+  --color-warn-fg: #fbbf6a;
+  --color-err-bg: #3b1616;
+  --color-err-fg: #fca5a5;
+  --color-info-bg: #14264a;
+  --color-info-fg: #93b4ff;
+
+  /* grays flip so borders, tracks and secondary text still make sense */
+  --color-gray-50: #1b212b;
+  --color-gray-200: #2d3542;
+  --color-gray-300: #3a4352;
+  --color-gray-400: #6b7587;
+  --color-gray-500: #8b95a7;
+  --color-gray-600: #aab3c2;
+  --color-gray-700: #c5ccd8;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-app);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
 }
