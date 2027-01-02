@@ -9,7 +9,8 @@ const inter = Inter({
 
 export const metadata: Metadata = {
   title: "Kenzo YumFoods",
-  description: "Our food ordering system is launching soon. Stay tuned!",
+  description: "Order your daily meals from Kenzo YumFoods. Pick your food, place your order and track it until it arrives.",
+  icons: { icon: "/logo.png", apple: "/logo.png" },
 };
 
 // Runs before the page paints so there is no light flash in dark mode.

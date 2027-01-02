@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import {
   CalendarDays,
   Check,
@@ -72,12 +73,14 @@ export const outlineBtn = `${base} border border-gray-300 bg-surface text-ink ho
 
 export function Logo({ size = 34 }: { size?: number }) {
   return (
-    <div
-      className="flex shrink-0 items-center justify-center rounded-lg bg-accent font-semibold text-white"
-      style={{ width: size, height: size, fontSize: size / 2 + 1 }}
-    >
-      K
-    </div>
+    <Image
+      src="/logo.png"
+      alt="Kenzo YumFoods"
+      width={size}
+      height={size}
+      className="shrink-0 rounded-lg object-contain"
+      style={{ width: size, height: size }}
+    />
   );
 }
 
