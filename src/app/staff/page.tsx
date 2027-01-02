@@ -1,7 +1,7 @@
 "use client";
 
 import { signOut } from "next-auth/react";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { Modal } from "@/components/modal";
 import { ThemeToggle } from "@/components/theme-toggle";
 import {
@@ -46,7 +46,23 @@ type Day = MenuDay;
 type Dish = MenuDish;
 
 export default function StaffPage() {
-  return <StaffView />;
+  // StaffView starts on today's date, which is only known at request time.
+  return (
+    <Suspense fallback={<Loading />}>
+      <StaffView />
+    </Suspense>
+  );
+}
+
+function Loading() {
+  return (
+    <div className="flex min-h-dvh items-center justify-center bg-app">
+      <div className="flex animate-pulse items-center gap-3 text-muted">
+        <Logo size={32} />
+        Loading…
+      </div>
+    </div>
+  );
 }
 
 type Filter = "all" | OrderStatus;
