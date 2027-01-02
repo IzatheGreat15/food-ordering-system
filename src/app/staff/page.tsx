@@ -1,7 +1,7 @@
 "use client";
 
 import { signOut } from "next-auth/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Modal } from "@/components/modal";
 import { ThemeToggle } from "@/components/theme-toggle";
 import {
@@ -24,36 +24,29 @@ import {
   todayISO,
 } from "@/lib/format";
 import {
+  orderTotal,
+  type MenuDay,
+  type MenuDish,
+  type Order,
+  type OrderStatus,
+} from "@/lib/types";
+import {
   addDish,
   copyMenu,
-  orderTotal,
-  qtyOrdered,
+  getMenu,
+  getOrders,
   removeDish,
   setDelivered,
   setOrderStatus,
   updateDish,
-  useStore,
-  type Day,
-  type Dish,
-  type Order,
-  type OrderStatus,
-  type State,
-} from "@/lib/mock-store";
+  type MenuResult,
+} from "./actions";
+
+type Day = MenuDay;
+type Dish = MenuDish;
 
 export default function StaffPage() {
-  const store = useStore();
-  return store ? <StaffView store={store} /> : <Loading />;
-}
-
-function Loading() {
-  return (
-    <div className="flex min-h-dvh items-center justify-center bg-app">
-      <div className="flex animate-pulse items-center gap-3 text-muted">
-        <Logo size={32} />
-        Loading…
-      </div>
-    </div>
-  );
+  return <StaffView />;
 }
 
 type Filter = "all" | OrderStatus;
@@ -71,7 +64,7 @@ const itemsText = (day: Day, o: Order) =>
 
 /* ================================================================ */
 
-function StaffView({ store }: { store: State }) {
+function StaffView() {
   const [date, setDate] = useState(() => todayISO());
   const [tab, setTab] = useState<"orders" | "menu">("orders");
   const [filter, setFilter] = useState<Filter>("all");
@@ -79,10 +72,64 @@ function StaffView({ store }: { store: State }) {
   const [confirmDelivered, setConfirmDelivered] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  const day: Day | undefined = store.days[date];
+  const [menus, setMenus] = useState<Record<string, Day>>({});
+  const [loadError, setLoadError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const [ordersByDate, setOrdersByDate] = useState<Record<string, Order[]>>({});
+
+  // Load the menu when the date changes, and the orders now and every 15 seconds.
+  useEffect(() => {
+    let live = true;
+    getMenu(date)
+      .then((r) => {
+        if (!live) return;
+        if (r.ok) {
+          setMenus((m) => ({ ...m, [date]: r.day }));
+          setLoadError("");
+        } else setLoadError(r.error);
+      })
+      .catch(() => live && setLoadError("Could not load the menu."));
+    const loadOrders = () =>
+      getOrders(date)
+        .then((r) => {
+          if (live && r.ok) setOrdersByDate((o) => ({ ...o, [date]: r.orders }));
+        })
+        .catch(() => {});
+    loadOrders();
+    const timer = setInterval(loadOrders, 15000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [date]);
+
+  /** Runs a menu change, shows any error and stores the refreshed day. */
+  const run = async (fn: () => Promise<MenuResult>): Promise<boolean> => {
+    setBusy(true);
+    setActionError("");
+    try {
+      const r = await fn();
+      if (!r.ok) {
+        setActionError(r.error);
+        return false;
+      }
+      setMenus((m) => ({ ...m, [r.day.date]: r.day }));
+      return true;
+    } catch (e) {
+      console.error("menu action failed:", e);
+      setActionError("Something went wrong. Please try again.");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const day: Day | undefined = menus[date];
   const dishes = day?.dishes ?? [];
   const delivered = day?.delivered ?? false;
-  const orders = store.orders.filter((o) => o.date === date);
+  const orders = ordersByDate[date] ?? [];
   const count = (s: OrderStatus) => orders.filter((o) => o.status === s).length;
   const packed = count("packed");
   const repack = count("needs_repack");
@@ -98,8 +145,9 @@ function StaffView({ store }: { store: State }) {
     }
   };
 
-  const previousMenuDate = Object.keys(store.days)
-    .filter((d) => d < date && store.days[d].dishes.length > 0)
+  // Most recent earlier date we have loaded that has a menu.
+  const previousMenuDate = Object.keys(menus)
+    .filter((d) => d < date && menus[d].dishes.length > 0)
     .sort()
     .pop();
 
@@ -255,11 +303,13 @@ function StaffView({ store }: { store: State }) {
                 className={`lg:block lg:w-[392px] lg:shrink-0 ${tab === "menu" ? "block" : "hidden"}`}
               >
                 <MenuPanel
-                  store={store}
-                  date={date}
                   dishes={dishes}
+                  loading={!day && !loadError}
+                  error={loadError || actionError}
+                  busy={busy}
                   locked={delivered}
                   previousMenuDate={previousMenuDate}
+                  onCopy={(from) => run(() => copyMenu(from, date))}
                   onAdd={() => setEditing("new")}
                   onEdit={setEditing}
                 />
@@ -268,6 +318,11 @@ function StaffView({ store }: { store: State }) {
                 className={`min-w-0 lg:block lg:flex-1 ${tab === "orders" ? "block" : "hidden"}`}
               >
                 <OrdersPanel
+                  onStatus={async (id, status) => {
+                    const r = await setOrderStatus(id, status);
+                    if (r.ok) setOrdersByDate((o) => ({ ...o, [date]: r.orders }));
+                    else setActionError(r.error);
+                  }}
                   day={day}
                   orders={orders}
                   filter={filter}
@@ -288,18 +343,26 @@ function StaffView({ store }: { store: State }) {
         <DishForm
           key={editing === "new" ? "new" : editing.id}
           dish={editing === "new" ? null : editing}
-          ordered={editing === "new" ? 0 : qtyOrdered(store, date, editing.id)}
-          onClose={() => setEditing(null)}
-          onSave={(data) => {
-            if (editing === "new") addDish(date, data);
-            else updateDish(date, { ...editing, ...data });
+          ordered={editing === "new" ? 0 : editing.ordered}
+          busy={busy}
+          error={actionError}
+          onClose={() => {
+            setActionError("");
             setEditing(null);
           }}
+          onSave={async (data) => {
+            const ok = await run(() =>
+              editing === "new"
+                ? addDish(date, data)
+                : updateDish(date, editing.id, data),
+            );
+            if (ok) setEditing(null);
+          }}
           onRemove={
-            editing !== "new" && qtyOrdered(store, date, editing.id) === 0
-              ? () => {
-                  removeDish(date, editing.id);
-                  setEditing(null);
+            editing !== "new" && editing.ordered === 0
+              ? async () => {
+                  if (await run(() => removeDish(date, editing.id)))
+                    setEditing(null);
                 }
               : undefined
           }
@@ -330,7 +393,7 @@ function StaffView({ store }: { store: State }) {
             </button>
             <button
               onClick={() => {
-                setDelivered(date, true);
+                run(() => setDelivered(date, true));
                 setConfirmDelivered(false);
               }}
               className={`${primaryBtn} h-12 flex-1`}
@@ -350,19 +413,23 @@ const thead =
   "hidden h-9 items-center rounded-md bg-thead px-3.5 text-[12.5px] font-medium text-gray-600 lg:flex";
 
 function MenuPanel({
-  store,
-  date,
   dishes,
+  loading,
+  error,
+  busy,
   locked,
   previousMenuDate,
+  onCopy,
   onAdd,
   onEdit,
 }: {
-  store: State;
-  date: string;
   dishes: Dish[];
+  loading: boolean;
+  error: string;
+  busy: boolean;
   locked: boolean;
   previousMenuDate?: string;
+  onCopy: (from: string) => void;
   onAdd: () => void;
   onEdit: (d: Dish) => void;
 }) {
@@ -370,7 +437,21 @@ function MenuPanel({
     <div className="flex flex-col gap-2.5">
       <h2 className="hidden text-base font-semibold lg:block">Menu</h2>
 
-      {dishes.length === 0 ? (
+      {error && (
+        <p
+          role="alert"
+          className="rounded-lg bg-err-bg p-3 text-sm font-medium text-err-fg"
+        >
+          {error}
+        </p>
+      )}
+
+      {loading ? (
+        <div
+          className="h-40 animate-pulse rounded-xl bg-gray-200"
+          aria-label="Loading menu"
+        />
+      ) : dishes.length === 0 ? (
         <div className="rounded-xl border border-dashed border-gray-300 bg-surface p-6 text-center lg:bg-transparent">
           <p className="text-base font-semibold">No menu for this day yet</p>
           <p className="mt-1 text-muted">
@@ -378,7 +459,8 @@ function MenuPanel({
           </p>
           {previousMenuDate && !locked && (
             <button
-              onClick={() => copyMenu(previousMenuDate, date)}
+              disabled={busy}
+              onClick={() => onCopy(previousMenuDate)}
               className={`${outlineBtn} mt-4 h-11 w-full`}
             >
               Copy menu from {formatDateShort(previousMenuDate)}
@@ -395,7 +477,7 @@ function MenuPanel({
           </div>
           <div className="overflow-hidden rounded-xl border border-line bg-surface lg:rounded-none lg:border-0">
             {dishes.map((d) => {
-              const ordered = qtyOrdered(store, date, d.id);
+              const ordered = d.ordered;
               const full = d.max !== null && ordered >= d.max;
               const pct = d.max ? Math.min(100, (ordered * 100) / d.max) : 0;
               return (
@@ -465,11 +547,13 @@ function MenuPanel({
 /* ---------------- Orders ---------------- */
 
 function OrdersPanel({
+  onStatus,
   day,
   orders,
   filter,
   locked,
 }: {
+  onStatus: (id: string, status: OrderStatus) => void;
   day?: Day;
   orders: Order[];
   filter: Filter;
@@ -516,7 +600,13 @@ function OrdersPanel({
           </div>
           <div className="overflow-hidden rounded-xl border border-line bg-surface lg:rounded-none lg:border-0">
             {shown.map((o) => (
-              <OrderRow key={o.id} order={o} day={day} locked={locked} />
+              <OrderRow
+                key={o.id}
+                order={o}
+                day={day}
+                locked={locked}
+                onStatus={onStatus}
+              />
             ))}
           </div>
         </>
@@ -545,23 +635,25 @@ function OrderRow({
   order,
   day,
   locked,
+  onStatus,
 }: {
   order: Order;
   day: Day;
   locked: boolean;
+  onStatus: (id: string, status: OrderStatus) => void;
 }) {
   const repack = order.status === "needs_repack";
   const total = formatPeso(orderTotal(day, order.items));
   const action = locked ? null : order.status === "packed" ? (
     <button
-      onClick={() => setOrderStatus(order.id, "not_yet")}
+      onClick={() => onStatus(order.id, "not_yet")}
       className="h-9 rounded-md px-2 text-[13px] text-muted underline"
     >
       Undo
     </button>
   ) : (
     <button
-      onClick={() => setOrderStatus(order.id, "packed")}
+      onClick={() => onStatus(order.id, "packed")}
       className={`${primaryBtn} h-9 px-3 text-[13px]`}
     >
       {repack ? (
@@ -626,14 +718,18 @@ function OrderRow({
 function DishForm({
   dish,
   ordered,
+  busy,
+  error: serverError,
   onClose,
   onSave,
   onRemove,
 }: {
   dish: Dish | null;
   ordered: number;
+  busy: boolean;
+  error: string;
   onClose: () => void;
-  onSave: (d: Omit<Dish, "id">) => void;
+  onSave: (d: { name: string; price: number; max: number | null }) => void;
   onRemove?: () => void;
 }) {
   const [name, setName] = useState(dish?.name ?? "");
@@ -714,7 +810,7 @@ function DishForm({
             role="alert"
             className="rounded-lg bg-err-bg p-3 text-sm font-medium text-err-fg"
           >
-            {error}
+            {error || serverError}
           </p>
         )}
 
@@ -726,14 +822,19 @@ function DishForm({
           >
             Cancel
           </button>
-          <button type="submit" className={`${primaryBtn} h-12 flex-1`}>
-            Save
+          <button
+            type="submit"
+            disabled={busy}
+            className={`${primaryBtn} h-12 flex-1`}
+          >
+            {busy ? "Saving…" : "Save"}
           </button>
         </div>
         {dish && onRemove && (
           <button
             type="button"
             onClick={onRemove}
+            disabled={busy}
             className="h-10 w-full text-sm font-medium text-err-fg underline"
           >
             Remove this dish

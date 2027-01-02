@@ -1,7 +1,7 @@
 "use client";
 
 import { signOut } from "next-auth/react";
-import { Suspense, use, useState } from "react";
+import { Suspense, use, useEffect, useState } from "react";
 import {
   Avatar,
   Breadcrumb,
@@ -17,15 +17,15 @@ import {
 } from "@/components/ui";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { formatDateLong, formatPeso } from "@/lib/format";
+import { orderTotal, type MenuDay as Day, type OrderStatus } from "@/lib/types";
 import {
-  orderTotal,
-  qtyOrdered,
+  getOrderView,
   saveOrder,
-  useStore,
-  type Day,
-  type Order,
-  type State,
-} from "@/lib/mock-store";
+  type MyOrder,
+  type OrderViewResult,
+} from "../actions";
+
+type View = Extract<OrderViewResult, { ok: true }>;
 
 export default function CustomerPage({
   params,
@@ -40,17 +40,47 @@ export default function CustomerPage({
 }
 
 function CustomerContent({ params }: { params: Promise<{ token: string }> }) {
-  // In the mock, the token is the date. Later: look the date up from the token.
+  // For now the link token is the date. Later: look the date up from menu_days.link_token.
   const { token } = use(params);
-  const store = useStore();
+  const [view, setView] = useState<View | null>(null);
+  const [error, setError] = useState("");
+
+  // Load now, then refresh every 15 seconds so stock and order status stay current.
+  useEffect(() => {
+    let live = true;
+    const load = () =>
+      getOrderView(token)
+        .then((r) => {
+          if (!live) return;
+          if (r.ok) {
+            setView(r);
+            setError("");
+          } else setError(r.error);
+        })
+        .catch(() => live && setError("Could not load the menu."));
+    load();
+    const timer = setInterval(load, 15000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [token]);
+
   return (
-    <Shell user={store?.user ?? null}>
-      {!store ? (
-        <Skeleton />
-      ) : !store.user ? (
+    <Shell user={view ? { name: view.userName } : null}>
+      {error && !view ? (
+        <main className="mx-auto w-full max-w-xl flex-1 px-4 py-6">
+          <Card className="p-6 text-center text-muted">{error}</Card>
+        </main>
+      ) : !view ? (
         <Skeleton />
       ) : (
-        <OrderView store={store} date={token} />
+        <OrderView
+          date={token}
+          day={view.day}
+          existing={view.order}
+          onSaved={setView}
+        />
       )}
     </Shell>
   );
@@ -117,13 +147,13 @@ const STEPS: { label: string; icon: IconName }[] = [
   { label: "On the way", icon: "truck" },
 ];
 
-function currentStep(order: Order, delivered: boolean) {
+function currentStep(order: { status: OrderStatus }, delivered: boolean) {
   if (delivered) return 3; // all done
   return order.status === "packed" ? 1 : 0;
 }
 
 const MESSAGES: Record<
-  Order["status"] | "delivered",
+  OrderStatus | "delivered",
   { text: string; cls: string }
 > = {
   not_yet: {
@@ -183,7 +213,13 @@ function Step({
   );
 }
 
-function Tracker({ order, delivered }: { order: Order; delivered: boolean }) {
+function Tracker({
+  order,
+  delivered,
+}: {
+  order: { status: OrderStatus };
+  delivered: boolean;
+}) {
   const cur = currentStep(order, delivered);
   const stateOf = (i: number): StepState =>
     i < cur ? "done" : i === cur ? "now" : "todo";
@@ -211,7 +247,7 @@ function Tracker({ order, delivered }: { order: Order; delivered: boolean }) {
   );
 }
 
-function ItemsTable({ day, order }: { day: Day; order: Order }) {
+function ItemsTable({ day, order }: { day: Day; order: MyOrder }) {
   return (
     <Card className="overflow-hidden">
       <div className="flex h-9 items-center bg-thead px-4 text-[12.5px] font-medium text-gray-600">
@@ -286,12 +322,17 @@ function Stepper({
   );
 }
 
-function OrderView({ store, date }: { store: State; date: string }) {
-  const day: Day | undefined = store.days[date];
-  const user = store.user!;
-  const existing = store.orders.find(
-    (o) => o.date === date && o.customerId === user.id,
-  );
+function OrderView({
+  date,
+  day,
+  existing,
+  onSaved,
+}: {
+  date: string;
+  day: Day;
+  existing: MyOrder | null;
+  onSaved: (v: View) => void;
+}) {
 
   const [editing, setEditing] = useState(false);
   // draft = what the customer changed on screen; null = untouched
@@ -299,6 +340,7 @@ function OrderView({ store, date }: { store: State; date: string }) {
   const [noteDraft, setNoteDraft] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   const title = (
     <div className="border-b border-line bg-surface">
@@ -317,7 +359,7 @@ function OrderView({ store, date }: { store: State; date: string }) {
     </div>
   );
 
-  if (!day || day.dishes.length === 0) {
+  if (day.dishes.length === 0) {
     return (
       <>
         {title}
@@ -366,17 +408,26 @@ function OrderView({ store, date }: { store: State; date: string }) {
     setError("");
   };
 
-  const submit = () => {
-    const res = saveOrder(date, items, note);
-    if (!res.ok) {
-      setError(res.error);
-      return;
+  const submit = async () => {
+    setSaving(true);
+    try {
+      const res = await saveOrder(date, items, note);
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      onSaved(res);
+      setDraft(null);
+      setNoteDraft(null);
+      setError("");
+      setEditing(false);
+      setSaved(true);
+    } catch (e) {
+      console.error("saveOrder failed:", e);
+      setError("Something went wrong. Please try again.");
+    } finally {
+      setSaving(false);
     }
-    setDraft(null);
-    setNoteDraft(null);
-    setError("");
-    setEditing(false);
-    setSaved(true);
   };
 
   const barWrap =
@@ -448,13 +499,9 @@ function OrderView({ store, date }: { store: State; date: string }) {
         <Card className="overflow-hidden">
           {day.dishes.map((dish, idx) => {
             const q = qty[dish.id] ?? 0;
+            const others = dish.ordered - (existingQty[dish.id] ?? 0);
             const left =
-              dish.max === null
-                ? null
-                : Math.max(
-                    dish.max - qtyOrdered(store, date, dish.id, existing?.id),
-                    0,
-                  );
+              dish.max === null ? null : Math.max(dish.max - others, 0);
             const soldOut = left === 0 && q === 0;
             return (
               <div
@@ -534,10 +581,10 @@ function OrderView({ store, date }: { store: State; date: string }) {
             )}
             <button
               onClick={submit}
-              disabled={count === 0 || unchanged}
+              disabled={count === 0 || unchanged || saving}
               className={`${primaryBtn} h-12 flex-1 text-[15px]`}
             >
-              {existing ? "Update my order" : "Place my order"}
+              {saving ? "Saving…" : existing ? "Update my order" : "Place my order"}
             </button>
           </div>
         </div>

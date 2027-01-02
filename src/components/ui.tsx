@@ -17,7 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { useRef } from "react";
-import type { OrderStatus } from "@/lib/mock-store";
+import type { OrderStatus } from "@/lib/types";
 
 /* ---------- icons (lucide) ---------- */
 
