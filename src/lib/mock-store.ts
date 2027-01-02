@@ -46,7 +46,6 @@ export type State = {
 export type Result = { ok: true } | { ok: false; error: string };
 
 const KEY = "kenzo-mock-v2";
-const MOCK_USER: User = { id: "me", name: "Maria Santos" };
 
 const uid = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -175,12 +174,10 @@ export function orderTotal(day: Day, items: OrderItem[]): number {
 
 const cur = () => getSnapshot();
 
-export function signIn() {
-  commit({ ...cur(), user: MOCK_USER });
-}
-
-export function signOut() {
-  commit({ ...cur(), user: null });
+export function setUser(user: User | null) {
+  const s = cur();
+  if (s.user?.id === user?.id && s.user?.name === user?.name) return;
+  commit({ ...s, user });
 }
 
 export function addDish(date: string, dish: Omit<Dish, "id">) {

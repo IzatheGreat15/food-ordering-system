@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { signOut } from "next-auth/react";
 import { useState } from "react";
 import { Modal } from "@/components/modal";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -31,7 +31,6 @@ import {
   removeDish,
   setDelivered,
   setOrderStatus,
-  signOut,
   updateDish,
   useStore,
   type Day,
@@ -79,7 +78,6 @@ function StaffView({ store }: { store: State }) {
   const [editing, setEditing] = useState<Dish | "new" | null>(null);
   const [confirmDelivered, setConfirmDelivered] = useState(false);
   const [copied, setCopied] = useState(false);
-  const router = useRouter();
 
   const day: Day | undefined = store.days[date];
   const dishes = day?.dishes ?? [];
@@ -155,10 +153,7 @@ function StaffView({ store }: { store: State }) {
             </span>
             <Avatar text="S" size={32} />
             <button
-              onClick={() => {
-                signOut();
-                router.push("/");
-              }}
+              onClick={() => signOut({ redirectTo: "/" })}
               className="h-9 rounded-md px-1.5 text-sm text-muted underline"
             >
               Log out
